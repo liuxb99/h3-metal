@@ -1749,15 +1749,34 @@ h3_result *h3_generate(h3_ctx *ctx, const char *prompt,
     if (!dit_is_cached) h3_dit_free(dit);
     dit = NULL;
     if (progress.cancelled) goto cleanup;
-    h3_progress_emit(&progress, "audio VAE", 0, 7);
-    if (!h3_audio_vae_decode(audio_vae_path, "h3_shaders.metal", audio,
-                             temporal.audio_t, h3_audio_vae_progress_bridge,
-                             &progress, &waveform, detail, sizeof(detail))) {
-        h3_set_error(ctx, "%s", detail);
-        goto cleanup;
+    /* Bench gate 2026-11-12 (Video-only study): H3_NO_AUDIO_OUT skips audio
+     * VAE decode and the audio mux (no aac track in the mp4); H3_NO_AUDIO_DIT
+     * additionally drops the audio target rows from the DiT layout (see
+     * h3_host.c). Both default-off; production behavior is unchanged. */
+    {
+        const char *vo_out = getenv("H3_NO_AUDIO_OUT");
+        const char *vo_dit = getenv("H3_NO_AUDIO_DIT");
+        const char *vo_prof = getenv("H3_PROFILE");
+        if (!vo_out && !vo_dit) {
+            struct timespec av0, av1;
+            clock_gettime(CLOCK_MONOTONIC, &av0);
+            h3_progress_emit(&progress, "audio VAE", 0, 7);
+            if (!h3_audio_vae_decode(audio_vae_path, "h3_shaders.metal", audio,
+                                     temporal.audio_t, h3_audio_vae_progress_bridge,
+                                     &progress, &waveform, detail, sizeof(detail))) {
+                h3_set_error(ctx, "%s", detail);
+                goto cleanup;
+            }
+            if (vo_prof) {
+                clock_gettime(CLOCK_MONOTONIC, &av1);
+                fprintf(stderr, "[profile] audio VAE %.3fs\n",
+                        (double)(long)(av1.tv_sec - av0.tv_sec) +
+                            1e-9 * (double)(av1.tv_nsec - av0.tv_nsec));
+            }
+        }
+        free(audio);
+        audio = NULL;
     }
-    free(audio);
-    audio = NULL;
     if (progress.cancelled) goto cleanup;
     if (!preview_decoder && ctx->cache_enabled) {
         h3_progress_emit(&progress, "video VAE load", 0, 36);
@@ -1846,7 +1865,15 @@ h3_result *h3_generate(h3_ctx *ctx, const char *prompt,
     }
     if (params->output_path && *params->output_path) {
         h3_progress_emit(&progress, "FFmpeg", 0, frames.frames);
-        if (!h3_ffmpeg_write_av_rgb24_f32(
+        if (getenv("H3_NO_AUDIO_OUT") || getenv("H3_NO_AUDIO_DIT") ||
+        waveform.samples < 1) {
+        if (!h3_ffmpeg_write_rgb24(
+                params->output_path, rgb8, frames.frames, output_width,
+                output_height, H3_FPS, detail, sizeof(detail))) {
+            h3_set_error(ctx, "FFmpeg RGB output failed: %s", detail);
+            goto cleanup;
+        }
+    } else if (!h3_ffmpeg_write_av_rgb24_f32(
                 params->output_path, rgb8, frames.frames, output_width,
                 output_height, H3_FPS, waveform.pcm, waveform.samples,
                 waveform.channels, waveform.sample_rate,
