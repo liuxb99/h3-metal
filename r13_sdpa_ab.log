@@ -1,0 +1,18 @@
+Failed to import MPS module
+Failed to import MPS module
+  row-major split QKV 0.773s
+  head-major split QKV 0.773s
+  head-major split QKV 0.773s
+  row-major split QKV 0.774s
+  head-major split QKV 0.773s
+  row-major split QKV 0.773s
+  row-major split QKV 0.774s
+  head-major split QKV 0.774s
+  row-major split QKV 0.774s
+  head-major split QKV 0.774s
+  head-major split QKV 0.773s
+  row-major split QKV 0.773s
+DiT NAX linear AB row-major split QKV 0.7735s, head-major split QKV 0.7734s, ratio 0.9998; video relL2 0 max 0; audio relL2 0 max 0
+NAX linear dispatches row-major split QKV: direct 408, MPS linear 0; head-major split QKV: direct 408, MPS linear 0
+DiT 512x512/50-layer load 532.653s before NAX linear AB
+EXIT=0
