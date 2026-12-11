@@ -1,0 +1,17 @@
+Failed to import MPS module
+Failed to import MPS module
+Failed to import MPS module
+  int8 attention output AB baseline 0.891s
+  int8 attention output AB candidate 0.808s video relL2 0.163014; audio relL2 0.487261
+  int8 attention output AB candidate 0.805s video relL2 0.163014; audio relL2 0.487261
+  int8 attention output AB baseline 0.886s
+  int8 attention output AB candidate 0.806s video relL2 0.163014; audio relL2 0.487261
+  int8 attention output AB baseline 0.887s
+  int8 attention output AB baseline 0.871s
+  int8 attention output AB candidate 0.814s video relL2 0.163014; audio relL2 0.487261
+  int8 attention output AB baseline 0.853s
+  int8 attention output AB candidate 0.795s video relL2 0.163014; audio relL2 0.487261
+  int8 attention output AB candidate 0.909s video relL2 0.163014; audio relL2 0.487261
+  int8 attention output AB baseline 1.001s
+DiT int8 attention output AB baseline 0.8980s, candidate 0.8226s, ratio 0.9161; video relL2 0.163014 max 1.23438; audio relL2 0.487261 max 0.9375
+DiT 512x512/50-layer load 313.000s before int8 projection AB
