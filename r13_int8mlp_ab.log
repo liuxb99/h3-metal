@@ -1,0 +1,17 @@
+Failed to import MPS module
+Failed to import MPS module
+  int8 MLP AB baseline 1.213s
+  int8 MLP AB candidate 0.864s video relL2 3.42974; audio relL2 2.45419
+  int8 MLP AB candidate 0.809s video relL2 3.42974; audio relL2 2.45419
+  int8 MLP AB baseline 1.212s
+  int8 MLP AB candidate 0.865s video relL2 3.42974; audio relL2 2.45419
+  int8 MLP AB baseline 1.207s
+  int8 MLP AB baseline 1.215s
+  int8 MLP AB candidate 0.882s video relL2 3.42974; audio relL2 2.45419
+  int8 MLP AB baseline 1.217s
+  int8 MLP AB candidate 0.876s video relL2 3.42974; audio relL2 2.45419
+  int8 MLP AB candidate 0.809s video relL2 3.42974; audio relL2 2.45419
+  int8 MLP AB baseline 1.208s
+DiT int8 MLP AB baseline 1.2119s, candidate 0.8507s, ratio 0.7020; video relL2 3.42974 max 4.55273; audio relL2 2.45419 max 2.77148
+DiT 512x512/50-layer load 543.250s before MLP AB
+EXIT=0

@@ -444,14 +444,16 @@ int h3_layout_build(const h3_layout_spec *spec, h3_layout *layout,
     }
 
     size_t audio_rows = 0;
-    h3_position *audio = h3_audio_grid(cursor, spec->audio_t,
-                                       w_axis[0], w_axis[w_count - 1], &audio_rows);
-    if (!audio) goto oom;
-    if (!h3_emit(&builder, H3_SEG_AUDIO, audio, audio_rows)) {
+    if (!getenv("H3_NO_AUDIO_DIT")) {
+        h3_position *audio = h3_audio_grid(cursor, spec->audio_t,
+                                           w_axis[0], w_axis[w_count - 1], &audio_rows);
+        if (!audio) goto oom;
+        if (!h3_emit(&builder, H3_SEG_AUDIO, audio, audio_rows)) {
+            free(audio);
+            goto fail;
+        }
         free(audio);
-        goto fail;
     }
-    free(audio);
 
     size_t video_rows = 0;
     h3_position *video = h3_video_grid(cursor, spec->latent_t,

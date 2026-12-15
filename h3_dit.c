@@ -542,7 +542,9 @@ static int validate_layout(h3_dit *dit, const h3_text_embedding *text,
         audio_condition != layout->audio_cond_rows ||
         video_target != layout->img_target_rows ||
         audio_target != layout->audio_target_rows ||
-        target_video_segments != 1 || target_audio_segments != 1 ||
+        target_video_segments != 1 ||
+        (target_audio_segments == 0 ? layout->audio_target_rows != 0
+                                    : target_audio_segments != 1) ||
         video_condition > UINT32_MAX - video_target ||
         audio_condition > UINT32_MAX - audio_target) {
         fail(error, error_size, "DiT layout row-source counts are inconsistent");

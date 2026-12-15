@@ -1,0 +1,17 @@
+Failed to import MPS module
+Failed to import MPS module
+  int8 QKV AB baseline 1.174s
+  int8 QKV AB candidate 0.940s video relL2 0.0729471; audio relL2 0.280572
+  int8 QKV AB candidate 0.898s video relL2 0.0729471; audio relL2 0.280572
+  int8 QKV AB baseline 1.037s
+  int8 QKV AB candidate 0.829s video relL2 0.0729471; audio relL2 0.280572
+  int8 QKV AB baseline 1.045s
+  int8 QKV AB baseline 1.093s
+  int8 QKV AB candidate 0.934s video relL2 0.0729471; audio relL2 0.280572
+  int8 QKV AB baseline 1.125s
+  int8 QKV AB candidate 0.823s video relL2 0.0729471; audio relL2 0.280572
+  int8 QKV AB candidate 0.852s video relL2 0.0729471; audio relL2 0.280572
+  int8 QKV AB baseline 1.056s
+DiT int8 QKV AB baseline 1.0883s, candidate 0.8793s, ratio 0.8080; video relL2 0.0729471 max 0.675781; audio relL2 0.280572 max 0.679688
+DiT 512x512/50-layer load 349.476s before int8 projection AB
+EXIT=0
