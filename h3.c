@@ -14,6 +14,7 @@
 #include "h3_vision_encoder.h"
 #ifdef H3_STILL_OWNER_GATE
 #include "research/still/h3_still_vae5_candidate.h"
+#include "research/still/h3_still_resident_prepare.h"
 #endif
 
 #include <errno.h>
