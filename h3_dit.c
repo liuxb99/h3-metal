@@ -1249,25 +1249,41 @@ have_inverse:;
     return ok;
 }
 
+/* Experimental still: text and one video target only. The old audio/video
+ * route is unchanged, including any non-still benchmark modes. */
+static int still_zero_audio(const h3_dit *dit) {
+#if defined(H3_EXPERIMENTAL_STILL_TASK_LOAN)
+    return dit && dit->latent_t==1 && !dit->audio_t && !dit->audio_rows &&
+        !dit->audio_total_rows && !dit->audio_condition_rows &&
+        !dit->video_condition_rows && dit->video_rows;
+#else
+    (void)dit;
+    return 0;
+#endif
+}
+
 static int prepare_maps(h3_dit *dit, const h3_text_embedding *text,
                         char *error, size_t error_size) {
+    const int no_audio=still_zero_audio(dit);
     int steps = h3_dit_schedule_steps(dit->schedule);
     dit->row_maps = calloc((size_t)steps, sizeof(*dit->row_maps));
     if (dit->token_reduction)
         dit->reduced_row_maps = calloc((size_t)steps,
                                        sizeof(*dit->reduced_row_maps));
-    dit->final_audio_maps = calloc((size_t)steps,
-                                   sizeof(*dit->final_audio_maps));
+    if (!no_audio)
+        dit->final_audio_maps = calloc((size_t)steps,
+                                       sizeof(*dit->final_audio_maps));
     dit->final_video_maps = calloc((size_t)steps,
                                    sizeof(*dit->final_video_maps));
     uint32_t *rows = malloc((size_t)dit->sequence * sizeof(*rows));
     uint32_t *reduced = dit->token_reduction ?
         malloc((size_t)dit->reduced_sequence * sizeof(*reduced)) : NULL;
-    uint32_t *audio = malloc((size_t)dit->audio_rows * sizeof(*audio));
+    uint32_t *audio = no_audio ? NULL :
+        malloc((size_t)dit->audio_rows * sizeof(*audio));
     uint32_t *video = malloc((size_t)dit->video_rows * sizeof(*video));
-    if (!dit->row_maps || !dit->final_audio_maps || !dit->final_video_maps ||
+    if (!dit->row_maps || (!no_audio && !dit->final_audio_maps) || !dit->final_video_maps ||
         (dit->token_reduction && (!dit->reduced_row_maps || !reduced)) ||
-        !rows || !audio || !video) {
+        !rows || (!no_audio && !audio) || !video) {
         fail(error, error_size, "out of memory allocating modulation row maps");
         free(rows); free(reduced); free(audio); free(video);
         return 0;
@@ -1298,13 +1314,14 @@ static int prepare_maps(h3_dit *dit, const h3_text_embedding *text,
             video[index] = video_row;
         dit->row_maps[step] = h3_gpu_tensor_from_u32(
             dit->gpu, rows, dit->sequence);
-        dit->final_audio_maps[step] = h3_gpu_tensor_from_u32(
-            dit->gpu, audio, dit->audio_rows);
+        if (!no_audio)
+            dit->final_audio_maps[step] = h3_gpu_tensor_from_u32(
+                dit->gpu, audio, dit->audio_rows);
         dit->final_video_maps[step] = h3_gpu_tensor_from_u32(
             dit->gpu, video, dit->video_rows);
         if (!dit->row_maps[step] ||
             (dit->token_reduction && !dit->reduced_row_maps[step]) ||
-            !dit->final_audio_maps[step] ||
+            (!no_audio && !dit->final_audio_maps[step]) ||
             !dit->final_video_maps[step]) {
             fail(error, error_size, "cannot allocate modulation row maps: %s",
                  h3_gpu_error(dit->gpu));
@@ -1711,6 +1728,7 @@ static int load_core(h3_dit *dit, h3_dit_progress progress, void *opaque,
 }
 
 static int allocate_activations(h3_dit *dit, char *error, size_t error_size) {
+    const int no_audio=still_zero_audio(dit);
     size_t sequence = dit->sequence;
     size_t audio = dit->audio_rows;
     size_t video = dit->video_rows;
@@ -1725,7 +1743,7 @@ static int allocate_activations(h3_dit *dit, char *error, size_t error_size) {
 #define F32(field, elements) (dit->field = h3_gpu_tensor_new_f32(dit->gpu, (elements)))
     h3_gpu_tensor *all[] = {
         F32(video_input, video_total * VIDEO_PATCH),
-        F32(audio_input, audio_total * AUDIO_CHANNELS),
+        no_audio ? NULL : F32(audio_input, audio_total * AUDIO_CHANNELS),
         BF(hidden, sequence * HIDDEN),
         BF(mod_attention, sequence * HIDDEN),
         BF(qkv, sequence * INNER * 3),
@@ -1734,14 +1752,16 @@ static int allocate_activations(h3_dit *dit, char *error, size_t error_size) {
         BF(value, sequence * INNER),
         BF(attention_output, sequence * HIDDEN),
         BF(vsa_gate, sequence * INNER),
-        F32(final_audio_inverse, audio),
+        no_audio ? NULL : F32(final_audio_inverse, audio),
         F32(final_video_inverse, video),
-        BF(audio_output_bf16, audio * AUDIO_CHANNELS),
+        no_audio ? NULL : BF(audio_output_bf16, audio * AUDIO_CHANNELS),
         BF(video_output_bf16, video * VIDEO_PATCH)
     };
 #undef BF
 #undef F32
     for (size_t index = 0; index < sizeof(all) / sizeof(*all); index++) {
+        /* Entries 1, 10, 12 are the audio-only allocations above. */
+        if (no_audio && (index==1 || index==10 || index==12)) continue;
         if (!all[index]) {
             fail(error, error_size, "cannot allocate DiT activation arena: %s",
                  h3_gpu_error(dit->gpu));
@@ -1751,9 +1771,10 @@ static int allocate_activations(h3_dit *dit, char *error, size_t error_size) {
     if (!dit->fused_patch_pack) {
         dit->video_projected = h3_gpu_tensor_new_bf16(
             dit->gpu, video_total * HIDDEN);
-        dit->audio_projected = h3_gpu_tensor_new_bf16(
-            dit->gpu, audio_total * HIDDEN);
-        if (!dit->video_projected || !dit->audio_projected) {
+        if (!no_audio)
+            dit->audio_projected = h3_gpu_tensor_new_bf16(
+                dit->gpu, audio_total * HIDDEN);
+        if (!dit->video_projected || (!no_audio && !dit->audio_projected)) {
             fail(error, error_size,
                  "cannot allocate packed patch projections: %s",
                  h3_gpu_error(dit->gpu));
@@ -1763,9 +1784,10 @@ static int allocate_activations(h3_dit *dit, char *error, size_t error_size) {
     if (!dit->fused_patch_projection) {
         dit->video_projected_f32 = h3_gpu_tensor_new_f32(
             dit->gpu, video_total * HIDDEN);
-        dit->audio_projected_f32 = h3_gpu_tensor_new_f32(
-            dit->gpu, audio_total * HIDDEN);
-        if (!dit->video_projected_f32 || !dit->audio_projected_f32) {
+        if (!no_audio)
+            dit->audio_projected_f32 = h3_gpu_tensor_new_f32(
+                dit->gpu, audio_total * HIDDEN);
+        if (!dit->video_projected_f32 || (!no_audio && !dit->audio_projected_f32)) {
             fail(error, error_size,
                  "cannot allocate separate patch projections: %s",
                  h3_gpu_error(dit->gpu));
@@ -1792,11 +1814,12 @@ static int allocate_activations(h3_dit *dit, char *error, size_t error_size) {
         return 0;
     }
     if (getenv("H3_DISABLE_FUSED_FINAL_SLICE")) {
-        dit->final_audio_input = h3_gpu_tensor_new_bf16(
-            dit->gpu, audio * HIDDEN);
+        if (!no_audio)
+            dit->final_audio_input = h3_gpu_tensor_new_bf16(
+                dit->gpu, audio * HIDDEN);
         dit->final_video_input = h3_gpu_tensor_new_bf16(
             dit->gpu, video * HIDDEN);
-        if (!dit->final_audio_input || !dit->final_video_input) {
+        if ((!no_audio && !dit->final_audio_input) || !dit->final_video_input) {
             fail(error, error_size,
                  "cannot allocate separate final DiT slices: %s",
                  h3_gpu_error(dit->gpu));
@@ -1805,11 +1828,12 @@ static int allocate_activations(h3_dit *dit, char *error, size_t error_size) {
     }
     if (!dit->bf16_final || getenv("H3_DISABLE_FUSED_FINAL_HEAD") ||
         getenv("H3_DISABLE_FUSED_FINAL_SLICE")) {
-        dit->final_audio_norm = h3_gpu_tensor_new_bf16(
-            dit->gpu, audio * HIDDEN);
+        if (!no_audio)
+            dit->final_audio_norm = h3_gpu_tensor_new_bf16(
+                dit->gpu, audio * HIDDEN);
         dit->final_video_norm = h3_gpu_tensor_new_bf16(
             dit->gpu, video * HIDDEN);
-        if (!dit->final_audio_norm || !dit->final_video_norm) {
+        if ((!no_audio && !dit->final_audio_norm) || !dit->final_video_norm) {
             fail(error, error_size,
                  "cannot allocate separate final DiT normalization: %s",
                  h3_gpu_error(dit->gpu));
@@ -1817,16 +1841,18 @@ static int allocate_activations(h3_dit *dit, char *error, size_t error_size) {
         }
     }
     if (!dit->bf16_final) {
-        dit->final_audio_f32 = h3_gpu_tensor_new_f32(
-            dit->gpu, audio * HIDDEN);
+        if (!no_audio)
+            dit->final_audio_f32 = h3_gpu_tensor_new_f32(
+                dit->gpu, audio * HIDDEN);
         dit->final_video_f32 = h3_gpu_tensor_new_f32(
             dit->gpu, video * HIDDEN);
-        dit->audio_output = h3_gpu_tensor_new_f32(
-            dit->gpu, audio * AUDIO_CHANNELS);
+        if (!no_audio)
+            dit->audio_output = h3_gpu_tensor_new_f32(
+                dit->gpu, audio * AUDIO_CHANNELS);
         dit->video_output = h3_gpu_tensor_new_f32(
             dit->gpu, video * VIDEO_PATCH);
-        if (!dit->final_audio_f32 || !dit->final_video_f32 ||
-            !dit->audio_output || !dit->video_output) {
+        if ((!no_audio && (!dit->final_audio_f32 || !dit->audio_output)) ||
+            !dit->final_video_f32 || !dit->video_output) {
             fail(error, error_size,
                  "cannot allocate F32 DiT final activations: %s",
                  h3_gpu_error(dit->gpu));
@@ -2606,6 +2632,7 @@ static int encode_forward(h3_dit *dit, int step, int begin, int submit,
 #define OP(call, label) do {                                                    \
     if (!gpu_op(dit, (call), error, error_size, label)) return 0;               \
 } while (0)
+    const int no_audio=still_zero_audio(dit);
     if (begin) OP(h3_gpu_begin(dit->gpu), "begin DiT forward");
     size_t video_offset = 0;
     size_t audio_offset = 0;
@@ -2658,6 +2685,7 @@ static int encode_forward(h3_dit *dit, int step, int begin, int submit,
                 dit->video_patch_w, dit->video_patch_b,
                 dit->video_total_rows, VIDEO_PATCH, HIDDEN),
                "fused video patch projection");
+            if (!no_audio)
             OP(h3_gpu_patch_linear_bf16(
                 dit->gpu, dit->audio_projected, dit->audio_input,
                 dit->audio_patch_w, dit->audio_patch_b,
@@ -2669,6 +2697,7 @@ static int encode_forward(h3_dit *dit, int step, int begin, int submit,
                 dit->video_patch_w, dit->video_patch_b,
                 dit->video_total_rows, VIDEO_PATCH, HIDDEN),
                "video patch projection");
+            if (!no_audio)
             OP(h3_gpu_linear_f32(
                 dit->gpu, dit->audio_projected_f32, dit->audio_input,
                 dit->audio_patch_w, dit->audio_patch_b,
@@ -2677,6 +2706,7 @@ static int encode_forward(h3_dit *dit, int step, int begin, int submit,
             OP(h3_gpu_cast_f32_to_bf16(
                 dit->gpu, dit->video_projected, dit->video_projected_f32,
                 dit->video_total_rows * HIDDEN), "video BF16 cast");
+            if (!no_audio)
             OP(h3_gpu_cast_f32_to_bf16(
                 dit->gpu, dit->audio_projected, dit->audio_projected_f32,
                 dit->audio_total_rows * HIDDEN), "audio BF16 cast");
@@ -2873,6 +2903,7 @@ static int encode_forward(h3_dit *dit, int step, int begin, int submit,
         !getenv("H3_DISABLE_FUSED_FINAL_HEAD") &&
         !getenv("H3_DISABLE_FUSED_FINAL_SLICE");
     if (fused_final_head) {
+        if (!no_audio)
         OP(h3_gpu_adaln_linear_bf16(
             dit->gpu, dit->audio_output_bf16, dit->final_audio_inverse,
             dit->hidden, (size_t)dit->audio_target_start * HIDDEN,
@@ -2888,12 +2919,14 @@ static int encode_forward(h3_dit *dit, int step, int begin, int submit,
             VIDEO_PATCH, FINAL_SLOTS, 0, 1, 1e-5f),
            "fused final video AdaLN/head");
     } else if (getenv("H3_DISABLE_FUSED_FINAL_SLICE")) {
+        if (!no_audio)
         OP(h3_gpu_copy_bf16(dit->gpu, dit->final_audio_input, 0, dit->hidden,
             (size_t)dit->audio_target_start * HIDDEN,
             (size_t)dit->audio_rows * HIDDEN), "slice final audio");
         OP(h3_gpu_copy_bf16(dit->gpu, dit->final_video_input, 0, dit->hidden,
             (size_t)dit->video_target_start * HIDDEN,
             (size_t)dit->video_rows * HIDDEN), "slice final video");
+        if (!no_audio)
         OP(h3_gpu_adaln_bf16(dit->gpu, dit->final_audio_norm,
             dit->final_audio_input, dit->final_norm, final,
             dit->final_audio_maps[step], dit->audio_rows, HIDDEN, FINAL_SLOTS,
@@ -2903,6 +2936,7 @@ static int encode_forward(h3_dit *dit, int step, int begin, int submit,
             dit->final_video_maps[step], dit->video_rows, HIDDEN, FINAL_SLOTS,
             0, 1, 1e-5f), "final video AdaLN");
     } else {
+        if (!no_audio)
         OP(h3_gpu_adaln_bf16_offset(
             dit->gpu, dit->final_audio_norm, dit->hidden,
             (size_t)dit->audio_target_start * HIDDEN, dit->final_norm, final,
@@ -2915,6 +2949,7 @@ static int encode_forward(h3_dit *dit, int step, int begin, int submit,
             0, 1, 1e-5f), "fused final video slice/AdaLN");
     }
     if (dit->bf16_final && !fused_final_head) {
+        if (!no_audio)
         OP(h3_gpu_linear_bf16(dit->gpu, dit->audio_output_bf16,
             dit->final_audio_norm, dit->final_audio_w, dit->final_audio_b,
             dit->audio_rows, HIDDEN, AUDIO_CHANNELS),
@@ -2924,18 +2959,21 @@ static int encode_forward(h3_dit *dit, int step, int begin, int submit,
             dit->video_rows, HIDDEN, VIDEO_PATCH),
            "BF16 final video head");
     } else if (!dit->bf16_final) {
+        if (!no_audio)
         OP(h3_gpu_cast_bf16_to_f32(dit->gpu, dit->final_audio_f32,
             dit->final_audio_norm, dit->audio_rows * HIDDEN),
            "final audio F32 cast");
         OP(h3_gpu_cast_bf16_to_f32(dit->gpu, dit->final_video_f32,
             dit->final_video_norm, dit->video_rows * HIDDEN),
            "final video F32 cast");
+        if (!no_audio)
         OP(h3_gpu_linear_f32(dit->gpu, dit->audio_output,
             dit->final_audio_f32, dit->final_audio_w, dit->final_audio_b,
             dit->audio_rows, HIDDEN, AUDIO_CHANNELS), "final audio head");
         OP(h3_gpu_linear_f32(dit->gpu, dit->video_output,
             dit->final_video_f32, dit->final_video_w, dit->final_video_b,
             dit->video_rows, HIDDEN, VIDEO_PATCH), "final video head");
+        if (!no_audio)
         OP(h3_gpu_cast_f32_to_bf16(dit->gpu, dit->audio_output_bf16,
             dit->audio_output, dit->audio_rows * AUDIO_CHANNELS),
            "final audio output cast");
@@ -2997,21 +3035,24 @@ int h3_dit_forward(h3_dit *dit, int step,
                    float *video_velocity, float *audio_velocity,
                    char *error, size_t error_size) {
     if (error && error_size) error[0] = '\0';
+    const int no_audio=still_zero_audio(dit);
     if (!dit || step < 0 || step >= h3_dit_schedule_steps(dit->schedule) ||
-        !video_latent || !audio_latent || !video_velocity || !audio_velocity) {
+        !video_latent || !video_velocity ||
+        (!no_audio && (!audio_latent || !audio_velocity)) ||
+        (no_audio && (audio_latent || audio_velocity))) {
         fail(error, error_size, "invalid DiT forward arguments");
         return 0;
     }
     size_t video_row_elements = (size_t)dit->video_rows * VIDEO_PATCH;
     size_t audio_row_elements = (size_t)dit->audio_rows * AUDIO_CHANNELS;
     float *video_rows = malloc(video_row_elements * sizeof(*video_rows));
-    float *audio_rows = malloc(audio_row_elements * sizeof(*audio_rows));
+    float *audio_rows = no_audio ? NULL : malloc(audio_row_elements * sizeof(*audio_rows));
     uint16_t *video_out = malloc(video_row_elements * sizeof(*video_out));
-    uint16_t *audio_out = malloc(audio_row_elements * sizeof(*audio_out));
+    uint16_t *audio_out = no_audio ? NULL : malloc(audio_row_elements * sizeof(*audio_out));
     float *video_f32 = malloc(video_row_elements * sizeof(*video_f32));
-    float *audio_f32 = malloc(audio_row_elements * sizeof(*audio_f32));
-    if (!video_rows || !audio_rows || !video_out || !audio_out ||
-        !video_f32 || !audio_f32) {
+    float *audio_f32 = no_audio ? NULL : malloc(audio_row_elements * sizeof(*audio_f32));
+    if (!video_rows || !video_out || !video_f32 ||
+        (!no_audio && (!audio_rows || !audio_out || !audio_f32))) {
         fail(error, error_size, "out of memory packing DiT latents");
         free(video_rows); free(audio_rows); free(video_out); free(audio_out);
         free(video_f32); free(audio_f32);
@@ -3020,22 +3061,22 @@ int h3_dit_forward(h3_dit *dit, int step,
     int ok = h3_dit_patchify_video(video_latent, VIDEO_CHANNELS,
         dit->latent_t, dit->latent_h, dit->latent_w, video_rows,
         video_row_elements) &&
-        h3_dit_pack_audio(audio_latent, AUDIO_CHANNELS, dit->audio_t,
-                          audio_rows, audio_row_elements) &&
+        (no_audio || h3_dit_pack_audio(audio_latent, AUDIO_CHANNELS, dit->audio_t,
+                          audio_rows, audio_row_elements)) &&
         h3_gpu_tensor_write_f32_range(
             dit->video_input,
             (size_t)dit->video_condition_rows * VIDEO_PATCH,
             video_rows, video_row_elements) &&
-        h3_gpu_tensor_write_f32_range(
+        (no_audio || h3_gpu_tensor_write_f32_range(
             dit->audio_input,
             (size_t)dit->audio_condition_rows * AUDIO_CHANNELS,
-            audio_rows, audio_row_elements);
+            audio_rows, audio_row_elements));
     if (!ok) fail(error, error_size, "cannot pack/write DiT input latents");
     if (ok) ok = encode_forward(dit, step, 1, 1, 0, error, error_size);
     if (ok) ok = h3_gpu_tensor_read_bf16(dit->video_output_bf16, video_out,
                                          video_row_elements) &&
-                 h3_gpu_tensor_read_bf16(dit->audio_output_bf16, audio_out,
-                                         audio_row_elements);
+                 (no_audio || h3_gpu_tensor_read_bf16(dit->audio_output_bf16, audio_out,
+                                         audio_row_elements));
     if (!ok && (!error || !*error)) fail(error, error_size, "cannot read DiT output");
     if (ok) {
         for (size_t index = 0; index < video_row_elements; index++) {
@@ -3050,8 +3091,8 @@ int h3_dit_forward(h3_dit *dit, int step,
     if (ok) ok = h3_dit_unpatchify_video(video_f32, VIDEO_CHANNELS,
         dit->latent_t, dit->latent_h, dit->latent_w, video_velocity,
         h3_dit_video_elements(dit)) &&
-        h3_dit_unpack_audio(audio_f32, AUDIO_CHANNELS, dit->audio_t,
-                            audio_velocity, h3_dit_audio_elements(dit));
+        (no_audio || h3_dit_unpack_audio(audio_f32, AUDIO_CHANNELS, dit->audio_t,
+                            audio_velocity, h3_dit_audio_elements(dit)));
     if (!ok && (!error || !*error)) fail(error, error_size, "cannot unpack DiT output");
     free(video_rows); free(audio_rows); free(video_out); free(audio_out);
     free(video_f32); free(audio_f32);
@@ -3494,13 +3535,18 @@ int h3_dit_denoise_euler_preview(
                          h3_dit_preview preview, void *preview_opaque,
                          char *error, size_t error_size) {
     if (error && error_size) error[0] = '\0';
-    if (!dit || !video_latent || !audio_latent || reuse_interval < 1 ||
-        reuse_interval > 32 ||
+    const int no_audio=still_zero_audio(dit);
+    if (!dit || !video_latent || (!audio_latent && !no_audio) ||
+        (no_audio && (audio_latent || reuse_interval!=1 || preview ||
+                      dit->core_reuse_interval!=1 || dit->fasth3 || dit->token_reduction)) ||
+        reuse_interval < 1 || reuse_interval > 32 ||
         dit->sigmas.steps != h3_dit_schedule_steps(dit->schedule)) {
         fail(error, error_size, "invalid Euler denoising arguments");
         return 0;
     }
-    if (gpu_sampler_requested(dit))
+    /* First still candidate explicitly uses existing CPU Euler orchestration
+     * with native GPU forward; never the joint audio/video GPU sampler. */
+    if (!no_audio && gpu_sampler_requested(dit))
         return denoise_euler_gpu(dit, video_latent, audio_latent,
                                  reuse_interval, progress, progress_opaque,
                                  preview, preview_opaque,
@@ -3523,7 +3569,7 @@ int h3_dit_denoise_euler_preview(
     size_t video_count = h3_dit_video_elements(dit);
     size_t audio_count = h3_dit_audio_elements(dit);
     float *video_velocity = malloc(video_count * sizeof(*video_velocity));
-    float *audio_velocity = malloc(audio_count * sizeof(*audio_velocity));
+    float *audio_velocity = no_audio ? NULL : malloc(audio_count * sizeof(*audio_velocity));
     float *last_video = reuse_interval > 1
         ? malloc(video_count * sizeof(*last_video)) : NULL;
     float *previous_video = reuse_interval > 1
@@ -3532,7 +3578,7 @@ int h3_dit_denoise_euler_preview(
         ? malloc(audio_count * sizeof(*last_audio)) : NULL;
     float *previous_audio = reuse_interval > 1
         ? malloc(audio_count * sizeof(*previous_audio)) : NULL;
-    if (!video_velocity || !audio_velocity ||
+    if (!video_velocity || (!no_audio && !audio_velocity) ||
         (reuse_interval > 1 &&
          (!last_video || !previous_video || !last_audio || !previous_audio))) {
         fail(error, error_size, "out of memory allocating Euler velocities");
@@ -3586,9 +3632,9 @@ int h3_dit_denoise_euler_preview(
             ok = h3_euler_velocity_step(
                      video_latent, video_velocity, video_count,
                      dit->sigmas.video[step], dit->sigmas.video[step + 1]) &&
-                 h3_euler_velocity_step(
+                 (no_audio || h3_euler_velocity_step(
                      audio_latent, audio_velocity, audio_count,
-                     dit->sigmas.audio[step], dit->sigmas.audio[step + 1]);
+                     dit->sigmas.audio[step], dit->sigmas.audio[step + 1]));
             if (!ok) fail(error, error_size,
                           "Euler solver rejected step %d", step);
         }
