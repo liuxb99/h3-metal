@@ -4,6 +4,7 @@
 #import <MetalPerformanceShadersGraph/MetalPerformanceShadersGraph.h>
 
 #include "h3_gpu.h"
+#include "research/still/h3_still_trace.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -334,6 +335,7 @@ static int h3_gpu_dispatch_rows(H3GPU *gpu, NSString *name, uint32_t rows,
 
 h3_gpu *h3_gpu_create(const char *shader_source_path,
                       char *error, size_t error_size) {
+    H3_STILL_COUNT(H3_TRACE_GPU_CREATE);
     @autoreleasepool {
         H3GPU *gpu = [[H3GPU alloc] init];
         gpu.profileLabel = @"Metal context";
@@ -617,6 +619,7 @@ static h3_gpu_tensor *h3_gpu_tensor_load_file(h3_gpu *opaque, const char *path,
                                               size_t item_size,
                                               h3_gpu_dtype dtype,
                                               const char *label) {
+    H3_STILL_COUNT(H3_TRACE_GPU_FILE_LOAD);
     H3GPU *gpu = GPU(opaque);
     if (!gpu || !path || !*path || file_offset > INT64_MAX ||
         elements > SIZE_MAX / item_size) return NULL;
@@ -631,6 +634,7 @@ static h3_gpu_tensor *h3_gpu_tensor_load_file(h3_gpu *opaque, const char *path,
           ((zero_copy && !strcmp(zero_copy, "transformer")) ||
            (!zero_copy && m5))));
     if (map_weight) {
+        H3_STILL_COUNT(H3_TRACE_FILE_OPEN);
         int descriptor = open(path, O_RDONLY | O_CLOEXEC);
         if (descriptor < 0) {
             h3_gpu_set_error(gpu, @"cannot open %s: %s", path,
@@ -687,7 +691,8 @@ static h3_gpu_tensor *h3_gpu_tensor_load_file(h3_gpu *opaque, const char *path,
         opaque, NULL, elements, item_size, dtype);
     if (!opaque_tensor) return NULL;
     H3Tensor *tensor = TENSOR(opaque_tensor);
-    int descriptor = open(path, O_RDONLY | O_CLOEXEC);
+    H3_STILL_COUNT(H3_TRACE_FILE_OPEN);
+        int descriptor = open(path, O_RDONLY | O_CLOEXEC);
     if (descriptor < 0) {
         h3_gpu_set_error(gpu, @"cannot open %s: %s", path, strerror(errno));
         h3_gpu_tensor_free(opaque_tensor);
@@ -697,6 +702,7 @@ static h3_gpu_tensor *h3_gpu_tensor_load_file(h3_gpu *opaque, const char *path,
     size_t completed = 0;
     while (remaining) {
         size_t request = MIN(remaining, (size_t)SSIZE_MAX);
+        H3_STILL_COUNT(H3_TRACE_PREAD);
         ssize_t count = pread(descriptor,
                               (unsigned char *)tensor.buffer.contents + completed,
                               request, (off_t)(file_offset + completed));
@@ -734,6 +740,7 @@ static int h3_gpu_tensor_read_file_bf16_mode(
                                  uint64_t file_offset, size_t elements,
                                  int uncached,
                                  char *error, size_t error_size) {
+    H3_STILL_COUNT(H3_TRACE_GPU_FILE_REFRESH);
     if (error && error_size) error[0] = '\0';
     if (!opaque || !path || !*path ||
         TENSOR(opaque).dtype != H3_GPU_BF16 ||
@@ -749,7 +756,8 @@ static int h3_gpu_tensor_read_file_bf16_mode(
             snprintf(error, error_size, "BF16 file read range overflows");
         return 0;
     }
-    int descriptor = open(path, O_RDONLY | O_CLOEXEC);
+    H3_STILL_COUNT(H3_TRACE_FILE_OPEN);
+        int descriptor = open(path, O_RDONLY | O_CLOEXEC);
     if (descriptor < 0) {
         if (error && error_size)
             snprintf(error, error_size, "cannot open %s: %s", path,
@@ -765,6 +773,7 @@ static int h3_gpu_tensor_read_file_bf16_mode(
     size_t completed = 0;
     while (completed < bytes) {
         size_t request = MIN(bytes - completed, (size_t)SSIZE_MAX);
+        H3_STILL_COUNT(H3_TRACE_PREAD);
         ssize_t count = pread(descriptor, destination + completed, request,
                               (off_t)(file_offset + completed));
         if (count < 0 && errno == EINTR) continue;
