@@ -95,6 +95,8 @@ int h3_gpu_submit(h3_gpu *gpu);
 #if defined(H3_EXPERIMENTAL_STILL_TASK_LOAN)
 /* Private serial task scope only. An idle check is not resource admission. */
 int h3_gpu_task_idle(h3_gpu *gpu);
+/* Process Metal allocation headroom only; not OS/Director admission. */
+int h3_gpu_task_has_headroom(h3_gpu *gpu,uint64_t reserve_bytes);
 /* Discard uncommitted task encoder and wait already committed owned chain.
  * Returns 1 only when owner context is quiescent, not a successful render. */
 int h3_gpu_task_quiesce(h3_gpu *gpu);
