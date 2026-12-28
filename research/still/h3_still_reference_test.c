@@ -48,7 +48,7 @@ int main(void) {
     /* Independent witness: evaluate corners, channel offsets and each 16px
      * spatial cell. Values encode projection row and column directly. */
     REQUIRE(rgb[0]==768 && rgb[1]==1792 && rgb[2]==2816);
-    REQUIRE(rgb[47]==783 && rgb[48]==3840);
+    REQUIRE(rgb[45]==783 && rgb[47]==2831 && rgb[48]==3840);
     REQUIRE(rgb[(16*48)*3]==9984); /* second spatial row, token 3, within3 */
     REQUIRE(rgb[4607]==18431); /* last spatial token 5, blue col3071 */
     for(size_t y=0;y<32;++y) for(size_t x=0;x<48;++x) {
