@@ -5,12 +5,20 @@
 #include "h3_host.h"
 
 #include <stdarg.h>
+#if defined(H3_EXPERIMENTAL_STILL_TASK_LOAN) && defined(H3_EXPERIMENTAL_STILL_VAE5)
+#include <stdatomic.h>
+#define H3_STILL_OWNER_GATE 1
+#endif
 
 struct h3_dit;
 struct h3_video_vae_decoder;
 
 struct h3_ctx {
     char *model_dir;
+#ifdef H3_STILL_OWNER_GATE
+    _Atomic unsigned resident_task_busy;
+    struct h3_dit *pending_still_task;
+#endif
     char error[512];
     h3_device_info device;
     h3_model_info model;
