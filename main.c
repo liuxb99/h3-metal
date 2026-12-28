@@ -1,4 +1,5 @@
 #include "h3.h"
+#include "research/still/h3_still_task_gate.h"
 #include "h3_cli.h"
 #include "h3_host.h"
 #include "h3_terminal.h"
@@ -26,6 +27,7 @@ static void usage(const char *program) {
         "      --render-width N   Lower internal model width (optional)\n"
         "      --render-height N  Lower internal model height (optional)\n"
         "      --frames N         Requested frames (default: 56)\n"
+        "      --image-vae off    Keep native video VAE; one-frame still is currently blocked\n"
         "      --seconds N        Requested duration at 24 fps (instead of --frames)\n"
         "      --steps N          Denoising passes (default: 20)\n"
         "      --fasth3            Load FastH3 four-step distilled DiT\n"
@@ -253,7 +255,7 @@ int main(int argc, char **argv) {
            OPT_FIRST, OPT_LAST, OPT_REF_IMAGE, OPT_REF_IMAGE_SIZE,
            OPT_REF_VIDEO, OPT_REF_SILENT_VIDEO, OPT_REF_VIDEO_AUDIO,
            OPT_REF_AUDIO, OPT_FRAMES_DIR, OPT_SHOW, OPT_ZOOM,
-           OPT_PROFILE, OPT_INFO };
+           OPT_PROFILE, OPT_INFO, OPT_IMAGE_VAE };
     static const struct option options[] = {
         {"model-dir", required_argument, NULL, 'd'},
         {"prompt", required_argument, NULL, 'p'},
@@ -263,6 +265,7 @@ int main(int argc, char **argv) {
         {"render-width", required_argument, NULL, OPT_RENDER_WIDTH},
         {"render-height", required_argument, NULL, OPT_RENDER_HEIGHT},
         {"frames", required_argument, NULL, OPT_FRAMES},
+        {"image-vae", required_argument, NULL, OPT_IMAGE_VAE},
         {"seconds", required_argument, NULL, OPT_SECONDS},
         {"steps", required_argument, NULL, OPT_STEPS},
         {"fasth3", no_argument, NULL, OPT_FASTH3},
@@ -323,6 +326,7 @@ int main(int argc, char **argv) {
     int frames_given = 0;
     int seconds_given = 0;
     int seed_given = 0;
+    const char *image_vae_option = NULL;
     int option;
     while ((option = getopt_long(argc, argv, "d:p:o:h", options, NULL)) != -1) {
         switch (option) {
@@ -463,6 +467,13 @@ int main(int argc, char **argv) {
                     return 2;
                 }
                 break;
+            case OPT_IMAGE_VAE:
+                if (image_vae_option || strcmp(optarg, "off")) {
+                    fprintf(stderr, "h3: only one explicit --image-vae off is supported\n");
+                    return 2;
+                }
+                image_vae_option = optarg;
+                break;
             case OPT_PROFILE: profile = 1; break;
             case OPT_INFO: info = 1; break;
             default: usage(argv[0]); return 2;
@@ -474,6 +485,10 @@ int main(int argc, char **argv) {
     }
     if (frames_given && seconds_given) {
         fprintf(stderr, "h3: --seconds and --frames are mutually exclusive\n");
+        return 2;
+    }
+    if (h3_still_task_check(params.frames, image_vae_option) == H3_STILL_TASK_BLOCKED) {
+        fprintf(stderr, "h3: BLOCKED_STILL_RUNTIME: frames=1 requires verified resident audio-free DiT and VAE5; no model opened\n");
         return 2;
     }
     if (prompt && params.steps >= 2 && params.steps <= 7 &&
