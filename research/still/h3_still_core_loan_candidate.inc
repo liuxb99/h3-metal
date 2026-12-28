@@ -52,6 +52,7 @@ int h3_dit_begin_still_core_loan(h3_dit *task,h3_dit *owner,
         task->resident_loan_count || owner->resident_loan_count ||
         !still_core_empty(task) || !core_weights_compatible(task,owner) ||
         owner->weights!=expected_store || owner->gpu!=expected_gpu ||
+        !h3_gpu_task_idle(owner->gpu) ||
         !owner->video_patch_w || !owner->video_patch_b || !owner->final_norm ||
         !owner->final_video_w || !owner->final_video_b) {
         fail(error,error_size,"resident still core loan not compatible");
