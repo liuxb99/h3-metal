@@ -92,6 +92,13 @@ int h3_gpu_begin(h3_gpu *gpu);
  * the same ordered queue. h3_gpu_submit() waits and validates the whole chain. */
 int h3_gpu_continue(h3_gpu *gpu);
 int h3_gpu_submit(h3_gpu *gpu);
+#if defined(H3_EXPERIMENTAL_STILL_TASK_LOAN)
+/* Private serial task scope only. An idle check is not resource admission. */
+int h3_gpu_task_idle(h3_gpu *gpu);
+/* Discard uncommitted task encoder and wait already committed owned chain.
+ * Returns 1 only when owner context is quiescent, not a successful render. */
+int h3_gpu_task_quiesce(h3_gpu *gpu);
+#endif
 const char *h3_gpu_error(const h3_gpu *gpu);
 int h3_gpu_get_stats(const h3_gpu *gpu, h3_gpu_stats *stats);
 /* Optional benchmark labels. With H3_PROFILE set, marks and context teardown
