@@ -964,6 +964,13 @@ int h3_gpu_task_idle(h3_gpu *opaque) {
     H3GPU *gpu=GPU(opaque);
     return gpu && !gpu.command && !gpu.mpsCommand && !gpu.inflightCommands.count;
 }
+int h3_gpu_task_has_headroom(h3_gpu *opaque,uint64_t reserve_bytes) {
+    H3GPU *gpu=GPU(opaque);
+    if(!gpu || !gpu.device || !reserve_bytes || !h3_gpu_task_idle(opaque)) return 0;
+    uint64_t budget=gpu.device.recommendedMaxWorkingSetSize;
+    uint64_t allocated=gpu.device.currentAllocatedSize;
+    return allocated>0 && budget>=allocated && reserve_bytes<=budget-allocated;
+}
 int h3_gpu_task_quiesce(h3_gpu *opaque) {
     H3GPU *gpu=GPU(opaque);
     if(!gpu) return 0;
