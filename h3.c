@@ -25,6 +25,10 @@
 #include <string.h>
 #include <time.h>
 #include <sys/stat.h>
+#if defined(H3_STILL_OWNER_GATE) && defined(H3_EXPERIMENTAL_STILL_RESIDENT_ROUTE)
+#include <unistd.h>
+#include "research/still/h3_still_png.h"
+#endif
 
 static char h3_global_error[512];
 
@@ -1994,11 +1998,21 @@ cleanup:
     return result;
 }
 
+#if defined(H3_STILL_OWNER_GATE) && defined(H3_EXPERIMENTAL_STILL_RESIDENT_ROUTE)
+#include "research/still/h3_still_context_route.inc"
+#endif
 h3_result *h3_generate(h3_ctx *ctx,const char *prompt,const h3_params *params) {
 #ifdef H3_STILL_OWNER_GATE
     if(!h3_owner_enter(ctx)) return NULL;
     h3_result *result=NULL;
-    if(h3_owner_quiesce(ctx)) result=h3_generate_owned(ctx,prompt,params);
+    if(h3_owner_quiesce(ctx)) {
+#if defined(H3_EXPERIMENTAL_STILL_RESIDENT_ROUTE)
+        if(params && params->frames==1)
+            result=h3_generate_still_owned(ctx,prompt,params);
+        else
+#endif
+            result=h3_generate_owned(ctx,prompt,params);
+    }
     h3_owner_leave(ctx);
     return result;
 #else
