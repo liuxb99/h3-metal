@@ -1,4 +1,5 @@
 #include "h3_weights.h"
+#include "research/still/h3_still_trace.h"
 
 #include <dirent.h>
 #include <stdarg.h>
@@ -40,6 +41,7 @@ static void free_paths(char **paths, size_t count) {
 
 h3_weight_store *h3_weight_store_open(const char *directory,
                                       char *error, size_t error_size) {
+    H3_STILL_COUNT(H3_TRACE_STORE_OPEN);
     if (!directory || !*directory) {
         fail(error, error_size, "weight directory is required");
         return NULL;
