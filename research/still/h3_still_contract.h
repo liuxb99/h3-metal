@@ -17,7 +17,7 @@ typedef struct {
     int width, height, output_frames;
     int latent_t, latent_h, latent_w, latent_channels, audio_t;
     uint64_t latent_elements, rgb8_bytes;
-    int decoder_repeat_t, decoder_keep_frame;
+    int reference_still_repeat_t, reference_keep_frame;
     int runtime_available; /* always 0 in this source-only admission contract */
 } h3_still_geometry;
 
@@ -43,11 +43,11 @@ static inline int h3_still_plan_geometry(const h3_still_geometry_request *r,
     g.audio_t = 0;
     g.latent_elements = (uint64_t)24*g.latent_h*g.latent_w;
     g.rgb8_bytes = (uint64_t)3*g.width*g.height;
-    /* Existing Metal video decoder's 7-token first-chunk geometry and
-     * pre-padding index are proposed for a separate still-only path.
-     * These are indices, NOT a claim that decoding has been implemented. */
-    g.decoder_repeat_t = 7;
-    g.decoder_keep_frame = 3;
+    /* TELA reference still path uses 5 repeats and keeps pre-padding index
+     * 3. Metal's current 7 token video decoder must gain a separately
+     * verified geometry; do not conflate the two. */
+    g.reference_still_repeat_t = 5;
+    g.reference_keep_frame = 3;
     *out = g;
     return 1;
 }
