@@ -1,4 +1,16 @@
 #include "h3_safetensors.h"
+#include "research/still/h3_still_trace.h"
+#ifdef H3_STILL_TRACE
+#include <stdatomic.h>
+static _Atomic uint64_t h3_still_counts[H3_TRACE_COUNT];
+uint64_t h3_still_trace_bump(enum h3_still_counter c) {
+    if((unsigned)c>=H3_TRACE_COUNT) return 0;
+    return atomic_fetch_add(&h3_still_counts[c],1)+1;
+}
+void h3_still_trace_snapshot(h3_still_counters *out) {
+    if(out) for(unsigned i=0;i<H3_TRACE_COUNT;++i) out->v[i]=atomic_load(&h3_still_counts[i]);
+}
+#endif
 
 #include <dirent.h>
 #include <errno.h>
@@ -369,6 +381,8 @@ int h3_st_read_header(const char *path, h3_st_header *header,
     if (!path || !header) return 0;
     memset(header, 0, sizeof(*header));
     if (error && error_size) error[0] = '\0';
+    H3_STILL_COUNT(H3_TRACE_HEADER_READ);
+    H3_STILL_COUNT(H3_TRACE_FILE_OPEN);
     int descriptor = open(path, O_RDONLY);
     if (descriptor < 0) {
         if (error && error_size) snprintf(error, error_size, "%s: %s", path, strerror(errno));
@@ -377,7 +391,7 @@ int h3_st_read_header(const char *path, h3_st_header *header,
     struct stat status;
     unsigned char prefix[8];
     if (fstat(descriptor, &status) != 0 || status.st_size < 8 ||
-        pread(descriptor, prefix, sizeof(prefix), 0) != (ssize_t)sizeof(prefix)) {
+        (H3_STILL_COUNT(H3_TRACE_PREAD),pread(descriptor, prefix, sizeof(prefix), 0)) != (ssize_t)sizeof(prefix)) {
         if (error && error_size) snprintf(error, error_size, "%s: invalid file", path);
         close(descriptor);
         return 0;
@@ -390,7 +404,7 @@ int h3_st_read_header(const char *path, h3_st_header *header,
         return 0;
     }
     char *json = malloc((size_t)header_size + 1);
-    if (!json || pread(descriptor, json, (size_t)header_size, 8) != (ssize_t)header_size) {
+    if (!json || (H3_STILL_COUNT(H3_TRACE_PREAD),pread(descriptor, json, (size_t)header_size, 8)) != (ssize_t)header_size) {
         if (error && error_size) snprintf(error, error_size, "%s: cannot read header", path);
         free(json);
         close(descriptor);
@@ -504,6 +518,8 @@ int h3_st_read_data(const h3_st_header *header, const h3_st_tensor *tensor,
         }
         return 0;
     }
+    H3_STILL_COUNT(H3_TRACE_HOST_PAYLOAD);
+    H3_STILL_COUNT(H3_TRACE_FILE_OPEN);
     int descriptor = open(header->path, O_RDONLY);
     if (descriptor < 0) {
         if (error && error_size) {
@@ -516,6 +532,7 @@ int h3_st_read_data(const h3_st_header *header, const h3_st_tensor *tensor,
         size_t remaining = bytes - done;
         size_t chunk = remaining < (size_t)(1u << 30) ? remaining :
                                                             (size_t)(1u << 30);
+        H3_STILL_COUNT(H3_TRACE_PREAD);
         ssize_t count = pread(descriptor, (unsigned char *)data + done, chunk,
                               (off_t)(tensor->file_offset + done));
         if (count <= 0) {
