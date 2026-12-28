@@ -28,7 +28,8 @@ static inline unsigned char *h3_png_chunk(unsigned char *p,const char type[4],
 }
 static inline int h3_still_png_rgb8(const unsigned char *rgb,size_t rgb_n,
     int w,int h,unsigned char **out,size_t *out_n) {
-    if(out)*out=NULL;if(out_n)*out_n=0;
+    if(out) *out=NULL;
+    if(out_n) *out_n=0;
     if(!out || !out_n || !rgb || w<32 || h<32 || w%32 || h%32 ||
         (uint64_t)w*h>UINT64_C(1344)*768 ||
         rgb_n!=(size_t)w*h*3) return 0;
