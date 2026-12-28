@@ -77,6 +77,7 @@ struct h3_dit {
 #if defined(H3_EXPERIMENTAL_STILL_TASK_LOAN)
     struct h3_dit *resident_loan_owner;
     unsigned resident_loan_count;
+    int still_shared_text_schedule;
 #endif
     int fused_mlp;
     int nax_mlp;
@@ -3715,6 +3716,11 @@ void h3_dit_free(h3_dit *dit) {
         fprintf(stderr, "h3: still task command state not quiescent; refuse detach\n");
         return; /* serial caller must retain task and owner */
     }
+    if (dit->still_shared_text_schedule) {
+        free_step_maps(dit); /* requires the still-valid shared schedule */
+        dit->schedule=NULL;dit->refined_text=NULL;
+        dit->still_shared_text_schedule=0;
+    }
     h3_dit_detach_still_core_loan(dit);
 #endif
     free_step_maps(dit);
@@ -3861,3 +3867,7 @@ int h3_dit_unpack_audio(const float *rows, int channels, int time,
             }
     return input == latent_elements;
 }
+
+#if defined(H3_EXPERIMENTAL_STILL_TASK_LOAN)
+#include "research/still/h3_still_resident_prepare.inc"
+#endif
