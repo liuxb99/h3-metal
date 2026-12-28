@@ -12,6 +12,9 @@
 #include "h3_video_encoder.h"
 #include "h3_video_vae.h"
 #include "h3_vision_encoder.h"
+#ifdef H3_STILL_OWNER_GATE
+#include "research/still/h3_still_vae5_candidate.h"
+#endif
 
 #include <errno.h>
 #include <math.h>
@@ -52,7 +55,28 @@ static void h3_conditioning_cache_clear(h3_ctx *ctx) {
     ctx->conditioning_present = 0;
 }
 
-void h3_cache_clear(h3_ctx *ctx) {
+#ifdef H3_STILL_OWNER_GATE
+/* Lifetime and (read-only) cache-info inspection still require the caller's
+ * ordinary external context ownership. Do not write the shared error on
+ * concurrent admission refusal; the running owner may be writing it. */
+static int h3_owner_enter(h3_ctx *ctx) {
+    unsigned expected=0;
+    return ctx && atomic_compare_exchange_strong(&ctx->resident_task_busy,&expected,1);
+}
+static void h3_owner_leave(h3_ctx *ctx) {
+    atomic_store(&ctx->resident_task_busy,0);
+}
+static int h3_owner_quiesce(h3_ctx *ctx) {
+    if(!h3_dit_release_still_resident_task(&ctx->pending_still_task) ||
+       (ctx->video_decoder && !h3_still_vae5_release_pending(ctx->video_decoder))) {
+        h3_set_error(ctx,"resident still task not quiesced; owner retained");
+        return 0;
+    }
+    return 1;
+}
+#endif
+
+static void h3_cache_clear_owned(h3_ctx *ctx) {
     if (!ctx) return;
     h3_conditioning_cache_clear(ctx);
     h3_dit_free(ctx->dit);
@@ -67,10 +91,27 @@ void h3_cache_clear(h3_ctx *ctx) {
     ctx->video_decoder_key = NULL;
 }
 
+void h3_cache_clear(h3_ctx *ctx) {
+#ifdef H3_STILL_OWNER_GATE
+    if(!h3_owner_enter(ctx)) return;
+    if(h3_owner_quiesce(ctx)) h3_cache_clear_owned(ctx);
+    h3_owner_leave(ctx);
+#else
+    h3_cache_clear_owned(ctx);
+#endif
+}
+
 void h3_cache_set_enabled(h3_ctx *ctx, int enabled) {
     if (!ctx) return;
-    if (!enabled) h3_cache_clear(ctx);
+#ifdef H3_STILL_OWNER_GATE
+    if(!h3_owner_enter(ctx)) return;
+    if(!h3_owner_quiesce(ctx)) {h3_owner_leave(ctx);return;}
+#endif
+    if (!enabled) h3_cache_clear_owned(ctx);
     ctx->cache_enabled = enabled != 0;
+#ifdef H3_STILL_OWNER_GATE
+    h3_owner_leave(ctx);
+#endif
 }
 
 void h3_cache_get_info(const h3_ctx *ctx, h3_cache_info *info) {
@@ -449,6 +490,9 @@ h3_ctx *h3_load_dir(const char *model_dir) {
         h3_set_error(NULL, "out of memory creating H3 context");
         return NULL;
     }
+#ifdef H3_STILL_OWNER_GATE
+    atomic_init(&ctx->resident_task_busy,0);
+#endif
     ctx->model_dir = strdup(model_dir);
     if (!ctx->model_dir) {
         h3_set_error(NULL, "out of memory copying model path");
@@ -495,7 +539,11 @@ h3_ctx *h3_load_dir(const char *model_dir) {
 
 void h3_free(h3_ctx *ctx) {
     if (!ctx) return;
-    h3_cache_clear(ctx);
+#ifdef H3_STILL_OWNER_GATE
+    if(!h3_owner_enter(ctx)) return;
+    if(!h3_owner_quiesce(ctx)){h3_owner_leave(ctx);return;}
+#endif
+    h3_cache_clear_owned(ctx);
     free(ctx->model_dir);
     free(ctx);
 }
@@ -883,7 +931,7 @@ static float *h3_extract_vision_pair(const float *pixels, int frames,
     return pair;
 }
 
-h3_result *h3_generate(h3_ctx *ctx, const char *prompt,
+static h3_result *h3_generate_owned(h3_ctx *ctx, const char *prompt,
                        const h3_params *params) {
     if (!ctx) return NULL;
     ctx->error[0] = '\0';
@@ -1943,6 +1991,18 @@ cleanup:
     h3_video_frames_free(&frames);
     h3_audio_waveform_free(&waveform);
     return result;
+}
+
+h3_result *h3_generate(h3_ctx *ctx,const char *prompt,const h3_params *params) {
+#ifdef H3_STILL_OWNER_GATE
+    if(!h3_owner_enter(ctx)) return NULL;
+    h3_result *result=NULL;
+    if(h3_owner_quiesce(ctx)) result=h3_generate_owned(ctx,prompt,params);
+    h3_owner_leave(ctx);
+    return result;
+#else
+    return h3_generate_owned(ctx,prompt,params);
+#endif
 }
 
 void h3_result_free(h3_result *result) {
