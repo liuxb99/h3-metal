@@ -1400,3 +1400,8 @@ int h3_video_vae_decode(const char *weight_directory,
     cleanup(&vae);
     return ok;
 }
+
+/* Isolated experimental native still tile, never enabled by default. */
+#if defined(H3_EXPERIMENTAL_STILL_VAE5)
+#include "research/still/h3_still_vae5_candidate.inc"
+#endif
