@@ -1253,7 +1253,8 @@ have_inverse:;
  * route is unchanged, including any non-still benchmark modes. */
 static int still_zero_audio(const h3_dit *dit) {
 #if defined(H3_EXPERIMENTAL_STILL_TASK_LOAN)
-    return dit && dit->latent_t==1 && !dit->audio_t && !dit->audio_rows &&
+    return dit && dit->resident_loan_owner && dit->latent_t==1 &&
+        !dit->audio_t && !dit->audio_rows &&
         !dit->audio_total_rows && !dit->audio_condition_rows &&
         !dit->video_condition_rows && dit->video_rows;
 #else
@@ -3693,6 +3694,10 @@ void h3_dit_free(h3_dit *dit) {
     if (dit->resident_loan_count) {
         fprintf(stderr, "h3: still core loan active; refuse resident free\n");
         return;
+    }
+    if (dit->resident_loan_owner && !h3_gpu_task_quiesce(dit->gpu)) {
+        fprintf(stderr, "h3: still task command state not quiescent; refuse detach\n");
+        return; /* serial caller must retain task and owner */
     }
     h3_dit_detach_still_core_loan(dit);
 #endif
