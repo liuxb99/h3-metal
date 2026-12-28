@@ -35,6 +35,15 @@ int h3_dit_prepare_still_resident_task(h3_dit *owner,
         fail(error,error_size,"same-resident still condition/shape/schedule unavailable");
         return 0;
     }
+    /* Small first-route sequence cap. 4 GiB reserve is an admission floor,
+     * not an assertion of Metal allocator or system-wide peak RSS. The
+     * previous video DiT and decoder are still resident. */
+    if(same_condition->tokens>2048 ||
+       (uint64_t)(layout->signature[2]/2)*(uint64_t)(layout->signature[3]/2)
+            >2048-same_condition->tokens ||
+       !h3_gpu_task_has_headroom(owner->gpu,UINT64_C(4)*1024*1024*1024)) {
+        fail(error,error_size,"resident still DiT allocation admission");return 0;
+    }
     h3_dit *task=calloc(1,sizeof(*task));
     if(!task) {fail(error,error_size,"still task allocation");return 0;}
     task->sigmas=owner->sigmas;
