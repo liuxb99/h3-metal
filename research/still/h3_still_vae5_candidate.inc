@@ -184,7 +184,7 @@ int h3_still_vae5_decode_resident(h3_video_vae_decoder *decoder,
        !owner->weights || !owner->gpu || !owner->post_w || !owner->post_b ||
        !owner->embed_w || !owner->embed_b || !owner->registers || !owner->norm_out_w ||
        !owner->norm_out_b || !owner->proj_w || !owner->proj_b ||
-       bf16!=owner->bf16 || !h3_gpu_task_idle(owner->gpu) ||
+       bf16!=owner->bf16 || !h3_gpu_task_has_headroom(owner->gpu,UINT64_C(4)*1024*1024*1024) ||
        ny<1 || nx<1 || ny>256 || nx>256/ny ||
        !decoder->y_axis.starts || !decoder->x_axis.starts ||
        decoder->y_axis.length!=shape.latent_h*SPATIAL_RATIO ||
@@ -225,6 +225,7 @@ int h3_still_vae5_decode_resident(h3_video_vae_decoder *decoder,
         free(v);free(tiles);fail(error,error_size,"resident still5 task allocation");return 0;
     }
     v->latent_h=shape.latent_h;v->latent_w=shape.latent_w;
+    v->bf16=owner->bf16;
     v->latent_t=1;v->output_frames=1;
     v->patches=(uint32_t)shape.padded_rows;v->sequence=(uint32_t)shape.projected_rows;
     decoder->pending_still=v;
