@@ -79,7 +79,7 @@ int h3_dit_prepare_still_resident_task(h3_dit *owner,
  * before and after this call; GPU completion itself is not a timed wait. */
 int h3_dit_still_resident_step(h3_dit *task,int step,float *latent,
                                size_t count,char *error,size_t error_size) {
-    if(!task || !task->resident_loan_owner || !task->still_zero_audio ||
+    if(!task || !task->resident_loan_owner || !still_zero_audio(task) ||
        !latent || !count || count!=h3_dit_video_elements(task) ||
        count>SIZE_MAX/sizeof(float) || step<0 || step>=task->sigmas.steps) {
         fail(error,error_size,"invalid resident still step");return 0;
