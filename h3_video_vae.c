@@ -1,4 +1,5 @@
 #include "h3_video_vae.h"
+#include "research/still/h3_still_trace.h"
 #if defined(H3_EXPERIMENTAL_STILL_VAE5) && defined(H3_EXPERIMENTAL_STILL_TASK_LOAN)
 #include "research/still/h3_still_vae5_candidate.h"
 #endif
@@ -108,6 +109,9 @@ typedef struct {
 } vae_context;
 
 struct h3_video_vae_decoder {
+#ifdef H3_STILL_TRACE
+    uint64_t native_load_serial;
+#endif
     vae_context vae;
     tile_axis y_axis;
     tile_axis x_axis;
@@ -1049,6 +1053,9 @@ h3_video_vae_decoder *h3_video_vae_decoder_load(
         fail(error, error_size, "out of memory creating resident video VAE");
         return NULL;
     }
+    #ifdef H3_STILL_TRACE
+    decoder->native_load_serial=h3_still_trace_bump(H3_TRACE_VIDEO_DEC_LOAD);
+    #endif
     decoder->latent_h = latent_height;
     decoder->latent_w = latent_width;
     int tile_pixels = configured_tile_pixels(
@@ -1416,4 +1423,17 @@ int h3_video_vae_decode(const char *weight_directory,
 /* Isolated experimental native still tile, never enabled by default. */
 #if defined(H3_EXPERIMENTAL_STILL_VAE5)
 #include "research/still/h3_still_vae5_candidate.inc"
+#endif
+
+#ifdef H3_STILL_TRACE
+int h3_still_decoder_identity(const h3_video_vae_decoder *d,h3_still_owner_identity *out) {
+    if(!d || !out || d->pending_still || !d->native_load_serial ||
+       !d->vae.weights || !d->vae.gpu || !d->vae.embed_w || !d->vae.proj_w) return 0;
+    memset(out,0,sizeof(*out));
+    out->owner=(uintptr_t)d;out->store=(uintptr_t)d->vae.weights;out->gpu=(uintptr_t)d->vae.gpu;
+    out->core_head=(uintptr_t)d->vae.embed_w;out->core_tail=(uintptr_t)d->vae.proj_w;
+    out->native_load_serial=d->native_load_serial;
+    out->idle=(unsigned)h3_gpu_task_idle(d->vae.gpu);
+    return out->idle!=0;
+}
 #endif
