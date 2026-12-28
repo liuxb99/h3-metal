@@ -1,4 +1,7 @@
 #include "h3_video_vae.h"
+#if defined(H3_EXPERIMENTAL_STILL_VAE5) && defined(H3_EXPERIMENTAL_STILL_TASK_LOAN)
+#include "research/still/h3_still_vae5_candidate.h"
+#endif
 
 #include "h3_weights.h"
 
@@ -112,6 +115,9 @@ struct h3_video_vae_decoder {
     int latent_w;
     float latent_mean[LATENT_CHANNELS];
     float latent_std[LATENT_CHANNELS];
+#if defined(H3_EXPERIMENTAL_STILL_VAE5) && defined(H3_EXPERIMENTAL_STILL_TASK_LOAN)
+    vae_context *pending_still;
+#endif
 };
 
 static void fail(char *error, size_t error_size, const char *format, ...) {
@@ -1188,6 +1194,12 @@ int h3_video_vae_decoder_decode(h3_video_vae_decoder *decoder,
 
 void h3_video_vae_decoder_free(h3_video_vae_decoder *decoder) {
     if (!decoder) return;
+#if defined(H3_EXPERIMENTAL_STILL_VAE5) && defined(H3_EXPERIMENTAL_STILL_TASK_LOAN)
+    if (decoder->pending_still && !h3_still_vae5_release_pending(decoder)) {
+        fprintf(stderr,"h3: resident still VAE command state not quiescent; refuse free\n");
+        return;
+    }
+#endif
     cleanup(&decoder->vae);
     tile_axis_free(&decoder->y_axis);
     tile_axis_free(&decoder->x_axis);
