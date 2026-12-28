@@ -1,4 +1,5 @@
 #include "h3_internal.h"
+#include "research/still/h3_still_task_gate.h"
 #include "h3_audio_vae.h"
 #include "h3_host.h"
 #include "h3_dit.h"
@@ -888,6 +889,12 @@ h3_result *h3_generate(h3_ctx *ctx, const char *prompt,
     ctx->error[0] = '\0';
     if (!prompt || !*prompt) {
         h3_set_error(ctx, "prompt must not be empty");
+        return NULL;
+    }
+    /* A still request must not reach the old frame alignment or cache
+     * invalidation before the resident native route is verified. */
+    if (params && h3_still_task_check(params->frames, "off") == H3_STILL_TASK_BLOCKED) {
+        h3_set_error(ctx, "BLOCKED_STILL_RUNTIME: resident image route unavailable; cache untouched");
         return NULL;
     }
     h3_params fast_params;
