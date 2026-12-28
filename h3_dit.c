@@ -3652,7 +3652,7 @@ int h3_dit_denoise_euler_preview(
             if (ok && no_audio && !still_all_finite(video_latent,video_count)) {
                 fail(error,error_size,"nonfinite still Euler step %d",step);ok=0;
             }
-            if (!ok && (!error || !*error)) fail(error, error_size,
+            if (!ok && (!no_audio || !error || !*error)) fail(error, error_size,
                           "Euler solver rejected step %d", step);
         }
         if (ok && preview &&
