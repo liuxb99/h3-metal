@@ -1263,6 +1263,12 @@ static int still_zero_audio(const h3_dit *dit) {
 #endif
 }
 
+static int still_all_finite(const float *values, size_t count) {
+    if (!values || !count) return 0;
+    for (size_t i=0;i<count;++i) if (!isfinite(values[i])) return 0;
+    return 1;
+}
+
 static int prepare_maps(h3_dit *dit, const h3_text_embedding *text,
                         char *error, size_t error_size) {
     const int no_audio=still_zero_audio(dit);
@@ -3044,6 +3050,10 @@ int h3_dit_forward(h3_dit *dit, int step,
         fail(error, error_size, "invalid DiT forward arguments");
         return 0;
     }
+    if (no_audio && !still_all_finite(video_latent, h3_dit_video_elements(dit))) {
+        fail(error,error_size,"nonfinite still input latent");
+        return 0;
+    }
     size_t video_row_elements = (size_t)dit->video_rows * VIDEO_PATCH;
     size_t audio_row_elements = (size_t)dit->audio_rows * AUDIO_CHANNELS;
     float *video_rows = malloc(video_row_elements * sizeof(*video_rows));
@@ -3094,6 +3104,9 @@ int h3_dit_forward(h3_dit *dit, int step,
         h3_dit_video_elements(dit)) &&
         (no_audio || h3_dit_unpack_audio(audio_f32, AUDIO_CHANNELS, dit->audio_t,
                             audio_velocity, h3_dit_audio_elements(dit)));
+    if (ok && no_audio && !still_all_finite(video_velocity,h3_dit_video_elements(dit))) {
+        fail(error,error_size,"nonfinite still forward velocity");ok=0;
+    }
     if (!ok && (!error || !*error)) fail(error, error_size, "cannot unpack DiT output");
     free(video_rows); free(audio_rows); free(video_out); free(audio_out);
     free(video_f32); free(audio_f32);
@@ -3636,7 +3649,10 @@ int h3_dit_denoise_euler_preview(
                  (no_audio || h3_euler_velocity_step(
                      audio_latent, audio_velocity, audio_count,
                      dit->sigmas.audio[step], dit->sigmas.audio[step + 1]));
-            if (!ok) fail(error, error_size,
+            if (ok && no_audio && !still_all_finite(video_latent,video_count)) {
+                fail(error,error_size,"nonfinite still Euler step %d",step);ok=0;
+            }
+            if (!ok && (!error || !*error)) fail(error, error_size,
                           "Euler solver rejected step %d", step);
         }
         if (ok && preview &&
