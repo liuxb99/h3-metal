@@ -30,6 +30,12 @@ int h3_video_encoder_latent_t(int frame_count) {
 }
 
 h3_temporal_shape h3_temporal(int requested_frames) {
+#if defined(H3_EXPERIMENTAL_STILL_TASK_LOAN)
+    /* Exact explicit still task. Keep existing video frame alignment and
+     * video/reference latent helper behavior unchanged. */
+    if (requested_frames == 1)
+        return (h3_temporal_shape){1, 1, 0};
+#endif
     h3_temporal_shape result;
     result.frame_count = h3_align_frame_count(requested_frames);
     result.video_t = h3_video_latent_t(result.frame_count);
@@ -327,8 +333,15 @@ int h3_layout_build(const h3_layout_spec *spec, h3_layout *layout,
     memset(layout, 0, sizeof(*layout));
     if (error && error_size) error[0] = '\0';
     h3_layout_builder builder = {layout, 0, 0, error, error_size};
+    int still=0;
+#if defined(H3_EXPERIMENTAL_STILL_TASK_LOAN)
+    still=spec->frame_count==1;
+    if (still && (spec->latent_t!=1 || spec->audio_t || spec->keyframe_count ||
+                  spec->reference_count))
+        return h3_builder_fail(&builder, "still requires exact text-only T1/audio0 layout");
+#endif
     if (spec->text_len < 1 || spec->latent_t < 1 || spec->audio_t < 0 ||
-        spec->frame_count < 5) {
+        (!still && spec->frame_count < 5)) {
         return h3_builder_fail(&builder, "invalid target layout dimensions");
     }
     if (spec->keyframe_count && spec->reference_count) {
@@ -444,7 +457,7 @@ int h3_layout_build(const h3_layout_spec *spec, h3_layout *layout,
     }
 
     size_t audio_rows = 0;
-    if (!getenv("H3_NO_AUDIO_DIT")) {
+    if (!still && !getenv("H3_NO_AUDIO_DIT")) {
         h3_position *audio = h3_audio_grid(cursor, spec->audio_t,
                                            w_axis[0], w_axis[w_count - 1], &audio_rows);
         if (!audio) goto oom;
