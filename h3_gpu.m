@@ -959,6 +959,36 @@ int h3_gpu_submit(h3_gpu *opaque) {
     return 1;
 }
 
+#if defined(H3_EXPERIMENTAL_STILL_TASK_LOAN)
+int h3_gpu_task_idle(h3_gpu *opaque) {
+    H3GPU *gpu=GPU(opaque);
+    return gpu && !gpu.command && !gpu.mpsCommand && !gpu.inflightCommands.count;
+}
+int h3_gpu_task_quiesce(h3_gpu *opaque) {
+    H3GPU *gpu=GPU(opaque);
+    if(!gpu) return 0;
+    @autoreleasepool {
+        /* Only a loan begun on an idle owner may call this function.
+         * Never submit a partially encoded task. Previously committed
+         * commands belong to that same serial chain and must finish. */
+        if(gpu.command) {
+            id<MTLCommandBuffer> command=gpu.command;
+            if(command.status!=MTLCommandBufferStatusNotEnqueued)
+                return 0; /* unknown current owner/state: refuse detach */
+            gpu.mpsCommand=nil;
+            gpu.command=nil;
+        }
+        for(id<MTLCommandBuffer> pending in gpu.inflightCommands) {
+            [pending waitUntilCompleted];
+            if(pending.status!=MTLCommandBufferStatusCompleted &&
+               pending.status!=MTLCommandBufferStatusError) return 0;
+        }
+        [gpu.inflightCommands removeAllObjects];
+    }
+    return h3_gpu_task_idle(opaque);
+}
+#endif
+
 const char *h3_gpu_error(const h3_gpu *opaque) {
     H3GPU *gpu = GPU((h3_gpu *)(void *)opaque);
     const char *message = gpu.lastError.UTF8String;
