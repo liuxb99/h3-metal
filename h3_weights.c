@@ -191,6 +191,7 @@ h3_gpu_tensor *h3_weight_load_bf16(const h3_weight_store *store, h3_gpu *gpu,
                                    const char *name, int ndim,
                                    const uint64_t *shape,
                                    char *error, size_t error_size) {
+    H3_STILL_COUNT(H3_TRACE_WEIGHT_MATERIALIZE);
     return load_tensor(store, gpu, name, ndim, shape, H3_DTYPE_BF16,
                        error, error_size);
 }
@@ -199,6 +200,7 @@ h3_gpu_tensor *h3_weight_load_f32(const h3_weight_store *store, h3_gpu *gpu,
                                   const char *name, int ndim,
                                   const uint64_t *shape,
                                   char *error, size_t error_size) {
+    H3_STILL_COUNT(H3_TRACE_WEIGHT_MATERIALIZE);
     return load_tensor(store, gpu, name, ndim, shape, H3_DTYPE_F32,
                        error, error_size);
 }
