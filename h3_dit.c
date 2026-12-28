@@ -1,4 +1,5 @@
 #include "h3_dit.h"
+#include "research/still/h3_still_trace.h"
 
 #include "h3_dit_schedule.h"
 #include "h3_weights.h"
@@ -71,6 +72,9 @@ typedef struct {
 } h3_dit_stream_layer;
 
 struct h3_dit {
+#ifdef H3_STILL_TRACE
+    uint64_t native_load_serial;
+#endif
     h3_gpu *gpu;
     h3_weight_store *weights;
     h3_dit_schedule *schedule;
@@ -1622,6 +1626,9 @@ static void configure_gate_ranked_blocks(h3_dit *dit) {
 
 static int load_core(h3_dit *dit, h3_dit_progress progress, void *opaque,
                      char *error, size_t error_size) {
+#ifdef H3_STILL_TRACE
+    dit->native_load_serial=h3_still_trace_bump(H3_TRACE_CORE_LOAD);
+#endif
     for (unsigned index = 0; index < H3_DIT_BLOCKS; index++) {
         if (!dit->block_active[index]) {
             report(progress, opaque, "load transformer core", (int)index + 1,
@@ -3870,4 +3877,18 @@ int h3_dit_unpack_audio(const float *rows, int channels, int time,
 
 #if defined(H3_EXPERIMENTAL_STILL_TASK_LOAN)
 #include "research/still/h3_still_resident_prepare.inc"
+#endif
+
+#ifdef H3_STILL_TRACE
+int h3_still_dit_identity(const h3_dit *d,h3_still_owner_identity *out) {
+    if(!d || !out || d->resident_loan_owner || d->resident_loan_count ||
+       !d->weights || !d->gpu || !d->video_patch_w || !d->final_video_w ||
+       !d->native_load_serial) return 0;
+    memset(out,0,sizeof(*out));
+    out->owner=(uintptr_t)d;out->store=(uintptr_t)d->weights;out->gpu=(uintptr_t)d->gpu;
+    out->core_head=(uintptr_t)d->video_patch_w;out->core_tail=(uintptr_t)d->final_video_w;
+    out->native_load_serial=d->native_load_serial;
+    out->idle=(unsigned)h3_gpu_task_idle(d->gpu);
+    return out->idle!=0;
+}
 #endif
