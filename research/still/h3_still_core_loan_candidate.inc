@@ -4,7 +4,7 @@
  * owner lifetimes/pinned checkpoint, and must finish the loan before
  * any existing cache replacement/drop/clear. No old donor transfer,
  * weight-open, allocation, scheduling, denoise, fallback or dispatch. */
-#include "research/still/h3_still_core_contract.h"
+#include "h3_still_core_contract.h"
 
 static uint64_t still_loan_mask(const h3_dit *d) {
     uint64_t mask=0;
