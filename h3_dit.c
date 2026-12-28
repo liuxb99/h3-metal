@@ -74,6 +74,10 @@ struct h3_dit {
     h3_gpu *gpu;
     h3_weight_store *weights;
     h3_dit_schedule *schedule;
+#if defined(H3_EXPERIMENTAL_STILL_TASK_LOAN)
+    struct h3_dit *resident_loan_owner;
+    unsigned resident_loan_count;
+#endif
     int fused_mlp;
     int nax_mlp;
     int int8_mlp;
@@ -1930,6 +1934,10 @@ static int core_weights_compatible(const h3_dit *dit, const h3_dit *donor) {
         dit->active_block_count == donor->active_block_count;
 }
 
+#if defined(H3_EXPERIMENTAL_STILL_TASK_LOAN)
+#include "research/still/h3_still_core_loan_candidate.inc"
+#endif
+
 static void move_core_weights(h3_dit *dit, h3_dit *donor) {
     memcpy(dit->blocks, donor->blocks, sizeof(dit->blocks));
     memset(donor->blocks, 0, sizeof(donor->blocks));
@@ -3633,6 +3641,15 @@ static void free_step_maps(h3_dit *dit) {
 
 void h3_dit_free(h3_dit *dit) {
     if (!dit) return;
+#if defined(H3_EXPERIMENTAL_STILL_TASK_LOAN)
+    /* Private compile-only loan must be ended under same serial owner
+     * before any cache clear/replacement. Refuse freeing a live donor. */
+    if (dit->resident_loan_count) {
+        fprintf(stderr, "h3: still core loan active; refuse resident free\n");
+        return;
+    }
+    h3_dit_detach_still_core_loan(dit);
+#endif
     free_step_maps(dit);
     free_tensor(&dit->refined_text);
     free_tensor(&dit->rope_cos);
