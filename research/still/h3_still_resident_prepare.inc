@@ -74,3 +74,29 @@ int h3_dit_prepare_still_resident_task(h3_dit *owner,
     *out=task;
     return 1;
 }
+
+/* One real video-only Euler transition. The public context checks cancel
+ * before and after this call; GPU completion itself is not a timed wait. */
+int h3_dit_still_resident_step(h3_dit *task,int step,float *latent,
+                               size_t count,char *error,size_t error_size) {
+    if(!task || !task->resident_loan_owner || !task->still_zero_audio ||
+       !latent || !count || count!=h3_dit_video_elements(task) ||
+       count>SIZE_MAX/sizeof(float) || step<0 || step>=task->sigmas.steps) {
+        fail(error,error_size,"invalid resident still step");return 0;
+    }
+    for(size_t i=0;i<count;i++) if(!isfinite(latent[i])) {
+        fail(error,error_size,"nonfinite still input");return 0;
+    }
+    float *velocity=malloc(count*sizeof(*velocity));
+    if(!velocity){fail(error,error_size,"still velocity allocation");return 0;}
+    int ok=h3_dit_forward(task,step,latent,NULL,velocity,NULL,error,error_size);
+    for(size_t i=0;ok && i<count;i++) if(!isfinite(velocity[i])) ok=0;
+    if(ok) ok=h3_euler_velocity_step(latent,velocity,count,
+                                      task->sigmas.video[step],
+                                      task->sigmas.video[step+1]);
+    for(size_t i=0;ok && i<count;i++) if(!isfinite(latent[i])) ok=0;
+    free(velocity);
+    if(!ok && error && error_size && !error[0])
+        fail(error,error_size,"resident still step failed");
+    return ok;
+}
